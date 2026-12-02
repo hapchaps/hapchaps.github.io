@@ -1280,6 +1280,7 @@
   <a class="navlink" id="nav-buyerlist" onclick="location.hash='buyerlist'">&#129309; Buyers List</a>
   <a class="navlink" id="nav-loans" onclick="location.hash='loans'">&#127974; Loans Coming Due</a>
   <a class="navlink" id="nav-dealstories" onclick="location.hash='dealstories'">&#128214; Deal Stories</a>
+  <a class="navlink" id="nav-calllists" onclick="location.hash='calllists'">&#128222; Call Lists</a>
   <a class="navlink" id="nav-mergereview" style="display:none" onclick="location.hash='mergereview'">&#128279; Merge Review<span class="navct" id="merge-count"></span></a>
 </header>
 <div class="filterbar" id="filterbar">
@@ -1546,6 +1547,8 @@ function route(){
   document.getElementById('nav-loans').classList.toggle('active', h.startsWith('loans'));
   document.getElementById('nav-dealstories').classList.toggle('active', h.startsWith('dealstories'));
   if(h.startsWith('dealstories')) return renderDealStories();
+  document.getElementById('nav-calllists').classList.toggle('active', h.startsWith('calllists'));
+  if(h.startsWith('calllists')) return renderCallLists(h.split('/')[1]);
   document.getElementById('nav-salescomps').classList.toggle('active', onSalesComps);
   document.getElementById('nav-developments').classList.toggle('active', onDevelopments);
   document.getElementById('nav-buyerlist').classList.toggle('active', h.startsWith('buyerlist'));
@@ -7673,6 +7676,42 @@ function renderDealStories(){
     <div class="cl-sub"><b>${deals.length}</b> closed deals, newest first. Click a deal for the highlights.</div>
     <input id="ds-q" class="ds-q" type="text" placeholder="Filter by name, city, Buyer, Seller..." oninput="dsFilter(this.value)">
     <div id="ds-list">${deals.map(card).join('')}</div>`;
+}
+// ---------- Call Lists ----------
+// Every custom list saved in Beta Station (built by Claude with list_build, or from a saved view).
+// #calllists shows all lists; #calllists/L-0003 shows one list's buildings with owner and status.
+const CL_KIND = {call_list:'Call list', mailing:'Mailing list', email:'Email list', buyers:'Buyers', tour:'Tour', comp_set:'Comp set', watch:'Watch list'};
+const CL_STATUS = {pending:'Pending', called:'Called', left_vm:'Left voicemail', mailed:'Mailed', returned:'Returned', responded:'Responded', skipped:'Skipped', done:'Done'};
+async function renderCallLists(id){
+  app.innerHTML = '<div class="cl-sub">Loading call lists...</div>';
+  try{
+    if(!id){
+      const d = await getJSON('/api/call-lists');
+      const lists = d.lists || [];
+      app.innerHTML = `<div class="cl-head"><h1>&#128222; Call Lists</h1></div>
+        <div class="cl-sub"><b>${lists.length}</b> saved ${lists.length===1?'list':'lists'}. Click one to see its buildings and owners.</div>
+        ${lists.length ? `<table class="brief"><thead><tr><th>List</th><th>Type</th><th>Buildings</th><th>Still to call</th></tr></thead><tbody>
+          ${lists.map(l=>`<tr style="cursor:pointer" onclick="location.hash='calllists/${esc(l.id)}'">
+            <td><a>${esc(l.name)}</a><div class="cl-sub" style="margin:0">${esc(l.id)}${l.purpose?' &middot; '+esc(l.purpose):''}</div></td>
+            <td>${esc(CL_KIND[l.kind]||l.kind)}</td><td>${l.members}</td><td>${l.pending}</td></tr>`).join('')}
+          </tbody></table>` : '<div class="empty-msg">No lists yet. Ask Claude to build one.</div>'}`;
+      return;
+    }
+    const d = await getJSON('/api/call-lists/' + encodeURIComponent(id));
+    if(d.error){ app.innerHTML = '<div class="empty-msg">List not found.</div>'; return; }
+    const L = d.list, M = d.members || [];
+    const done = M.filter(m=>m.status!=='pending').length;
+    app.innerHTML = `<div class="cl-head"><h1>&#128222; ${esc(L.name)}</h1>
+        <a class="navlink" style="padding:5px 11px;font-size:13px" onclick="location.hash='calllists'">&larr; All lists</a></div>
+      <div class="cl-sub">${esc(L.id)} &middot; <b>${M.length}</b> buildings &middot; ${done} worked, ${M.length-done} still to call${L.purpose?' &middot; '+esc(L.purpose):''}</div>
+      <table class="brief"><thead><tr><th>#</th><th>Property</th><th>City</th><th>Units</th><th>Built</th><th>Owner</th><th>Status</th></tr></thead><tbody>
+      ${M.map((m,i)=>`<tr>
+        <td>${i+1}</td>
+        <td>${m.kind==='property' ? `<a style="cursor:pointer" onclick="location.hash='property/${esc(m.id)}'">${esc(m.label||'(unnamed)')}</a>` : esc(m.label||'')}</td>
+        <td>${esc(m.city||'')}</td><td>${m.units||m.beds||''}</td><td>${m.year_built||''}</td>
+        <td>${esc(m.owner||'')}</td><td>${esc(CL_STATUS[m.status]||m.status)}</td></tr>`).join('')}
+      </tbody></table>`;
+  }catch(e){ app.innerHTML = '<div class="empty-msg">Could not load call lists: ' + esc(String(e.message||e)) + '</div>'; }
 }
 function dsToggle(open){ document.querySelectorAll('#ds-list .ds-card').forEach(d=>{ if(d.style.display!=='none') d.open=open; }); }
 function dsFilter(v){
