@@ -7704,14 +7704,28 @@ async function renderCallLists(id){
     app.innerHTML = `<div class="cl-head"><h1>&#128222; ${esc(L.name)}</h1>
         <a class="navlink" style="padding:5px 11px;font-size:13px" onclick="location.hash='calllists'">&larr; All lists</a></div>
       <div class="cl-sub">${esc(L.id)} &middot; <b>${M.length}</b> buildings &middot; ${done} worked, ${M.length-done} still to call${L.purpose?' &middot; '+esc(L.purpose):''}</div>
-      <table class="brief"><thead><tr><th>#</th><th>Property</th><th>City</th><th>Units</th><th>Built</th><th>Owner</th><th>Status</th></tr></thead><tbody>
-      ${M.map((m,i)=>`<tr>
+      <table class="brief"><thead><tr><th style="width:34px">Called</th><th>#</th><th>Property</th><th>City</th><th>Units</th><th>Built</th><th>Owner</th><th>Operator</th><th>Status</th></tr></thead><tbody>
+      ${M.map((m,i)=>`<tr${m.status==='pending'?'':' style="opacity:.6"'}>
+        <td><input type="checkbox" ${m.status==='pending'?'':'checked'} title="Check off as called" onchange="clMark('${esc(L.id)}','${esc(m.id)}',this.checked)"></td>
         <td>${i+1}</td>
         <td>${m.kind==='property' ? `<a style="cursor:pointer" onclick="location.hash='property/${esc(m.id)}'">${esc(m.label||'(unnamed)')}</a>` : esc(m.label||'')}</td>
         <td>${esc(m.city||'')}</td><td>${m.units||m.beds||''}</td><td>${m.year_built||''}</td>
-        <td>${esc(m.owner||'')}</td><td>${esc(CL_STATUS[m.status]||m.status)}</td></tr>`).join('')}
+        <td style="white-space:nowrap">${clEntities(m.owners, m.owner, L.id)}</td><td style="white-space:nowrap">${clEntities(m.operators, m.operator_text, L.id)}</td>
+        <td>${esc(CL_STATUS[m.status]||m.status)}</td></tr>`).join('')}
       </tbody></table>`;
   }catch(e){ app.innerHTML = '<div class="empty-msg">Could not load call lists: ' + esc(String(e.message||e)) + '</div>'; }
+}
+// Owners and operators on one line: each name opens its company page and carries the shared Log call / DNC chip.
+function clEntities(list, fallback, listId){
+  if(!list || !list.length) return esc(fallback||'');
+  return list.map(e=>`<a style="cursor:pointer" onclick="location.hash='entity/${esc(e.id)}'">${esc(e.name)}</a> ${touchChip('entity', e.id, e.last_contact, 'clReload', false)}`).join(' &middot; ');
+}
+function clReload(){ renderCallLists(location.hash.split('/')[1]); }
+async function clMark(listId, member, called){
+  const d = await apiJSON('/api/call-lists/mark', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({list: listId, member, status: called ? 'called' : 'pending'})});
+  if(!d || d.error){ alert('Could not save.\n\n' + ((d && d.error) || 'unknown error')); }
+  clReload();
 }
 function dsToggle(open){ document.querySelectorAll('#ds-list .ds-card').forEach(d=>{ if(d.style.display!=='none') d.open=open; }); }
 function dsFilter(v){
