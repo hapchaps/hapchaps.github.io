@@ -75,6 +75,7 @@
     const { data: factors } = await sb.auth.mfa.listFactors();
     const totp = ((factors && factors.totp) || []).find(f => f.status === 'verified');
     if (totp && level && level.currentLevel !== 'aal2') { step = 'code'; factorId = totp.id; return draw(''); }
+    if (LOADER && !totp) { await sb.auth.signOut(); step = 'password'; return draw('Two-step sign-in is not set up yet. Set it up on the phone page first, then sign in here.'); }
     if (LOADER) return loadPage();
     if (gate && gate.classList.contains('on')) location.reload();
   }
