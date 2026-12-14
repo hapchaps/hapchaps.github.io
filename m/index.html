@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta name="robots" content="noindex, nofollow">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="BS">
+<meta name="theme-color" content="#0f1419">
+<link rel="apple-touch-icon" href="m-icon.png">
+<link rel="icon" href="m-icon.png">
+<link rel="manifest" href="manifest.json">
+<title>BetaStation</title>
+<style>body{margin:0;background:#0f1419}</style>
+</head>
+<body>
+<script>window.BS_LOADER = true;</script>
+<style>
+  #gate { position: fixed; inset: 0; z-index: 1000; background: #0f1419; color: #e6edf3; display: none;
+          align-items: center; justify-content: center; padding: 24px; font: 16px -apple-system, "Segoe UI", sans-serif; }
+  #gate.on { display: flex; }
+  #gate form { width: 100%; max-width: 340px; background: #1a2129; border: 1px solid #2e3a47; border-radius: 14px; padding: 22px 20px; }
+  #gate h1 { font-size: 20px; margin: 0 0 4px; }
+  #gate p { color: #8b9aa8; font-size: 13.5px; margin: 0 0 16px; }
+  #gate label { display: block; font-size: 12.5px; color: #8b9aa8; margin: 12px 0 5px; }
+  #gate input { width: 100%; box-sizing: border-box; padding: 12px; font-size: 16px; color: #e6edf3; background: #0f1419;
+                border: 1px solid #2e3a47; border-radius: 10px; }
+  #gate button { width: 100%; margin-top: 18px; padding: 13px; font-size: 16px; font-weight: 600; color: #fff; background: #4a9eff;
+                 border: 0; border-radius: 10px; }
+  #gate button.quiet { background: transparent; color: #8b9aa8; font-weight: 500; margin-top: 8px; }
+  #gate .err { color: #ffb3ae; font-size: 13.5px; min-height: 18px; margin-top: 12px; }
+  #gate img { display: block; margin: 8px auto; background: #fff; border-radius: 8px; padding: 6px; width: 190px; height: 190px; }
+</style>
+<div id="gate"><form id="gate-form" autocomplete="on"></form></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+(function () {
+  const URL_ = 'https://gpgeevlmecgomazqyhdz.supabase.co', KEY = 'sb_publishable_CjDdEouLDrWLgLI73LO4Sg_Lo5QY9V9';
+  const sb = supabase.createClient(URL_, KEY, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'bs-phone-auth' } });
+  const gate = document.getElementById('gate'), form = document.getElementById('gate-form');
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  let step = 'password', factorId = null;
+  const LOADER = window.BS_LOADER === true;
+  window.BS_LOADER = false;
+  async function loadPage() {
+    const { data } = await sb.auth.getSession();
+    const r = await window.fetch(URL_ + '/functions/v1/bs-phone' + '/api/page', { headers: { Authorization: 'Bearer ' + data.session.access_token }, cache: 'no-store' });
+    if (r.status !== 401 && r.status !== 403) { if (!r.ok) throw new Error('page ' + r.status); }
+    if (!r.ok) {
+      await sb.auth.signOut();
+      step = 'password';
+      return draw(r.status === 401 ? 'Please sign in again.' : 'This login cannot open this page.');
+    }
+    const { html } = await r.json();
+    sb.auth.stopAutoRefresh();
+    document.open(); document.write(html); document.close();
+  }
+
+  function draw(message) {
+    gate.classList.add('on');
+    if (step === 'password') {
+      form.innerHTML = '<h1>BetaStation</h1><p>Hap only.</p>' +
+        '<label for="g-email">Email</label><input id="g-email" type="email" autocomplete="username" inputmode="email" required>' +
+        '<label for="g-pass">Password</label><input id="g-pass" type="password" autocomplete="current-password" required>' +
+        '<button type="submit">Sign in</button><div class="err">' + esc(message) + '</div>';
+    } else if (step === 'code') {
+      form.innerHTML = '<h1>Enter your code</h1><p>The 6-digit code from your authenticator app.</p>' +
+        '<label for="g-code">Code</label><input id="g-code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" maxlength="6" required>' +
+        '<button type="submit">Continue</button><div class="err">' + esc(message) + '</div>';
+    } else if (step === 'enroll') {
+      form.innerHTML = '<h1>Set up two-step sign-in</h1><p>Scan this with an authenticator app (the one you use for Supabase works), then enter the 6-digit code it shows.</p>' +
+        '<img alt="QR code" src="' + esc(form.dataset.qr) + '">' +
+        '<p style="margin:10px 0 0">It will show up in the app as <b>BetaStation</b>. On this phone and cannot scan? Add it by hand with this key: <b style="word-break:break-all;color:#e6edf3">' + esc(form.dataset.secret) + '</b></p>' +
+        '<label for="g-code">Code</label><input id="g-code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" maxlength="6" required>' +
+        '<button type="submit">Turn it on</button><button type="button" class="quiet" id="g-skip">Not now</button><div class="err">' + esc(message) + '</div>';
+      if (LOADER) document.getElementById('g-skip').style.display = 'none';
+      document.getElementById('g-skip').onclick = () => { sessionStorage.setItem('bs-phone-skip-mfa', '1'); gate.classList.remove('on'); };
+    }
+    const first = form.querySelector('input');
+    if (first) first.focus();
+  }
+  async function afterPassword() {
+    const { data: level } = await sb.auth.mfa.getAuthenticatorAssuranceLevel();
+    const { data: factors } = await sb.auth.mfa.listFactors();
+    const totp = ((factors && factors.totp) || []).find(f => f.status === 'verified');
+    if (totp && level && level.currentLevel !== 'aal2') { step = 'code'; factorId = totp.id; return draw(''); }
+    if (!totp && (LOADER || !sessionStorage.getItem('bs-phone-skip-mfa'))) {
+      for (const f of ((factors && factors.all) || []).filter(f => f.status !== 'verified')) await sb.auth.mfa.unenroll({ factorId: f.id });
+      const { data, error } = await sb.auth.mfa.enroll({ factorType: 'totp', issuer: 'BetaStation', friendlyName: 'BetaStation ' + Date.now() });
+      if (!error && data) { step = 'enroll'; factorId = data.id; form.dataset.qr = data.totp.qr_code; form.dataset.secret = data.totp.secret; return draw(''); }
+    }
+    if (LOADER) return loadPage();
+    if (gate.classList.contains('on')) location.reload();
+  }
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const button = form.querySelector('button[type=submit]');
+    button.disabled = true;
+    try {
+      if (step === 'password') {
+        const { error } = await sb.auth.signInWithPassword({ email: document.getElementById('g-email').value.trim(), password: document.getElementById('g-pass').value });
+        if (error) return draw('That email and password did not match.');
+        return await afterPassword();
+      }
+      const { error } = await sb.auth.mfa.challengeAndVerify({ factorId, code: document.getElementById('g-code').value.trim() });
+      if (error) return draw('That code did not work. Try the next one.');
+      location.reload();
+    } catch (err) {
+      draw('Could not reach the server. Check your connection and try again.');
+    } finally {
+      button.disabled = false;
+    }
+  });
+  sb.auth.getSession().then(({ data }) => {
+    if (!data || !data.session) { step = 'password'; return draw(''); }
+    afterPassword().catch(() => { if (LOADER) { step = 'password'; draw('Could not load. Reload to try again.'); } });
+  });
+
+  window.BS_CLOUD = {
+    api: URL_ + '/functions/v1/bs-phone',
+    token: async () => {
+      const { data } = await sb.auth.getSession();
+      if (!data || !data.session) { step = 'password'; draw(''); throw new Error('Signed out'); }
+      return data.session.access_token;
+    },
+    signIn: async () => {
+      const { data } = await sb.auth.getSession();
+      if (data && data.session) return afterPassword().catch(() => { step = 'password'; draw(''); });
+      step = 'password'; draw('Please sign in again.');
+    },
+    signOut: async () => { await sb.auth.signOut(); step = 'password'; draw(''); },
+  };
+})();
+</script>
+
+</body>
+</html>

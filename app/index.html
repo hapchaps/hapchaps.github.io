@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta name="robots" content="noindex, nofollow">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Senior Housing BetaStation</title>
+<style>body{margin:0;background:#0f1419}</style>
+</head>
+<body>
+<script>window.BS_LOADER = true;</script>
+<script>window.BS_CLOUD_APP = true;</script>
+<style>
+  #gate { position: fixed; inset: 0; z-index: 10000; background: #0f1419; color: #e6edf3; display: none;
+          align-items: center; justify-content: center; padding: 24px; font: 15px "Segoe UI", -apple-system, sans-serif; }
+  #gate.on { display: flex; }
+  #gate form { width: 100%; max-width: 360px; background: #1a2129; border: 1px solid #2e3a47; border-radius: 12px; padding: 24px 22px; }
+  #gate h1 { font-size: 20px; margin: 0 0 4px; }
+  #gate p { color: #8b9aa8; font-size: 13.5px; margin: 0 0 14px; }
+  #gate label { display: block; font-size: 12.5px; color: #8b9aa8; margin: 12px 0 5px; }
+  #gate input { width: 100%; box-sizing: border-box; padding: 10px 11px; font-size: 15px; color: #e6edf3; background: #0f1419;
+                border: 1px solid #2e3a47; border-radius: 8px; }
+  #gate button { width: 100%; margin-top: 18px; padding: 11px; font-size: 15px; font-weight: 600; color: #fff; background: #4a9eff;
+                 border: 0; border-radius: 8px; cursor: pointer; }
+  #gate .err { color: #ffb3ae; font-size: 13.5px; min-height: 18px; margin-top: 12px; }
+  #gate-out { position: fixed; left: 12px; bottom: 8px; font-size: 12px; color: #8b9aa8; z-index: 5; cursor: pointer; }
+</style>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+(function () {
+  const URL_ = 'https://gpgeevlmecgomazqyhdz.supabase.co', KEY = 'sb_publishable_CjDdEouLDrWLgLI73LO4Sg_Lo5QY9V9', API = URL_ + '/functions/v1/bs-app';
+  const sb = supabase.createClient(URL_, KEY, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'bs-app-auth' } });
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  let step = 'password', factorId = null, gate = null, form = null;
+  const LOADER = window.BS_LOADER === true;
+  window.BS_LOADER = false;
+  async function loadPage() {
+    const { data } = await sb.auth.getSession();
+    const r = await window.fetch(API + '/api/page', { headers: { Authorization: 'Bearer ' + data.session.access_token }, cache: 'no-store' });
+    if (r.status !== 401 && r.status !== 403) { if (!r.ok) throw new Error('page ' + r.status); }
+    if (!r.ok) {
+      await sb.auth.signOut();
+      step = 'password';
+      return draw(r.status === 401 ? 'Please sign in again.' : 'This login cannot open this page.');
+    }
+    const { html } = await r.json();
+    sb.auth.stopAutoRefresh();
+    document.open(); document.write(html); document.close();
+  }
+
+  function draw(message) {
+    if (!gate) {
+      if (!document.body) return document.addEventListener('DOMContentLoaded', () => draw(message));
+      gate = document.createElement('div'); gate.id = 'gate';
+      form = document.createElement('form'); form.autocomplete = 'on';
+      gate.appendChild(form); document.body.appendChild(gate);
+      form.addEventListener('submit', submit);
+    }
+    gate.classList.add('on');
+    if (step === 'password') {
+      form.innerHTML = '<h1>Beta Station</h1><p>Hap only.</p>' +
+        '<label for="g-email">Email</label><input id="g-email" type="email" autocomplete="username" required>' +
+        '<label for="g-pass">Password</label><input id="g-pass" type="password" autocomplete="current-password" required>' +
+        '<button type="submit">Sign in</button><div class="err">' + esc(message) + '</div>';
+    } else {
+      form.innerHTML = '<h1>Enter your code</h1><p>The 6-digit code from your authenticator app (BetaStation).</p>' +
+        '<label for="g-code">Code</label><input id="g-code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" maxlength="6" required>' +
+        '<button type="submit">Continue</button><div class="err">' + esc(message) + '</div>';
+    }
+    const first = form.querySelector('input');
+    if (first) first.focus();
+  }
+  async function afterPassword() {
+    const { data: level } = await sb.auth.mfa.getAuthenticatorAssuranceLevel();
+    const { data: factors } = await sb.auth.mfa.listFactors();
+    const totp = ((factors && factors.totp) || []).find(f => f.status === 'verified');
+    if (totp && level && level.currentLevel !== 'aal2') { step = 'code'; factorId = totp.id; return draw(''); }
+    if (LOADER) return loadPage();
+    if (gate && gate.classList.contains('on')) location.reload();
+  }
+
+  async function submit(e) {
+    e.preventDefault();
+    const button = form.querySelector('button');
+    button.disabled = true;
+    try {
+      if (step === 'password') {
+        const { error } = await sb.auth.signInWithPassword({ email: document.getElementById('g-email').value.trim(), password: document.getElementById('g-pass').value });
+        if (error) return draw('That email and password did not match.');
+        return await afterPassword();
+      }
+      const { error } = await sb.auth.mfa.challengeAndVerify({ factorId, code: document.getElementById('g-code').value.trim() });
+      if (error) return draw('That code did not work. Try the next one.');
+      location.reload();
+    } catch (err) {
+      draw('Could not reach the server. Check your connection and try again.');
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  sb.auth.getSession().then(({ data }) => {
+    if (!data || !data.session) { step = 'password'; return draw(''); }
+    afterPassword().catch(() => { if (LOADER) { step = 'password'; draw('Could not load. Reload to try again.'); } });
+  });
+  const plain = window.fetch.bind(window);
+  window.fetch = async function (input, init) {
+    const url = typeof input === 'string' ? input : (input && input.url) || '';
+    if (url.indexOf('/api/') !== 0) return plain(input, init);
+    const { data } = await sb.auth.getSession();
+    if (!data || !data.session) {
+      step = 'password'; draw('');
+      return new Response(JSON.stringify({ error: 'Please sign in.' }), { status: 401, headers: { 'Content-Type': 'application/json' } });
+    }
+    const headers = new Headers((init && init.headers) || {});
+    headers.set('Authorization', 'Bearer ' + data.session.access_token);
+    const r = await plain(API + url, Object.assign({}, init || {}, { headers }));
+    if (r.status === 401) { step = 'password'; draw('Please sign in again.'); }
+    if (url.indexOf('/api/email/open') === 0 && r.ok) {
+      try {
+        const j = await r.clone().json();
+        if (j && j.mailto) {
+          let done = false;
+          try {
+            const b = JSON.parse((init && init.body) || '{}'); delete b.log;
+            const l = await plain('http://127.0.0.1:8000/api/email/open', { method: 'POST',
+              headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) });
+            done = l.ok;
+          } catch (e) {}
+          if (!done) location.href = j.mailto;
+        }
+      } catch (e) {}
+    }
+    return r;
+  };
+
+  document.addEventListener('DOMContentLoaded', () => {
+    const out = document.createElement('a');
+    out.id = 'gate-out'; out.textContent = 'Sign out';
+    out.onclick = async () => { await sb.auth.signOut(); step = 'password'; draw(''); };
+    document.body.appendChild(out);
+  });
+})();
+</script>
+</body>
+</html>
