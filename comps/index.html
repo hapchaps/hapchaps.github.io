@@ -31,7 +31,7 @@
   const URL_ = 'https://gpgeevlmecgomazqyhdz.supabase.co', KEY = 'sb_publishable_CjDdEouLDrWLgLI73LO4Sg_Lo5QY9V9', API = URL_ + '/functions/v1/bs-comps';
   const sb = supabase.createClient(URL_, KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storageKey: 'bs-comps-auth' } });
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  let step = 'password', gate = null, form = null;
+  let step = 'password', factorId = null, gate = null, form = null;
   const arriving = /type=(recovery|invite)/.test(location.hash) || /type=(recovery|invite)/.test(location.search);
   const LOADER = window.BS_LOADER === true;
   window.BS_LOADER = false;
@@ -63,6 +63,10 @@
         '<label for="g-email">Email</label><input id="g-email" type="email" autocomplete="username" required>' +
         '<label for="g-pass">Password</label><input id="g-pass" type="password" autocomplete="current-password" required>' +
         '<button type="submit">Sign in</button><div class="err">' + esc(message) + '</div>';
+    } else if (step === 'code') {
+      form.innerHTML = '<h1>Enter your code</h1><p>The 6-digit code from your authenticator app (BetaStation).</p>' +
+        '<label for="g-code">Code</label><input id="g-code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" maxlength="6" required>' +
+        '<button type="submit">Continue</button><div class="err">' + esc(message) + '</div>';
     } else {
       form.innerHTML = '<h1>Choose your password</h1><p>At least 10 characters. You will use it with your email to sign in from now on.</p>' +
         '<label for="g-new">New password</label><input id="g-new" type="password" autocomplete="new-password" minlength="10" required>' +
@@ -78,6 +82,11 @@
     const button = form.querySelector('button');
     button.disabled = true;
     try {
+      if (step === 'code') {
+        const { error } = await sb.auth.mfa.challengeAndVerify({ factorId, code: document.getElementById('g-code').value.trim() });
+        if (error) return draw('That code did not work. Try the next one.');
+        return location.reload();
+      }
       if (step === 'password') {
         const { error } = await sb.auth.signInWithPassword({ email: document.getElementById('g-email').value.trim(), password: document.getElementById('g-pass').value });
         if (error) return draw('That email and password did not match.');
@@ -94,12 +103,19 @@
       button.disabled = false;
     }
   }
+  async function afterPassword() {
+    const { data: level } = await sb.auth.mfa.getAuthenticatorAssuranceLevel();
+    const { data: factors } = await sb.auth.mfa.listFactors();
+    const totp = ((factors && factors.totp) || []).find(f => f.status === 'verified');
+    if (totp && level && level.currentLevel !== 'aal2') { step = 'code'; factorId = totp.id; return draw(''); }
+    if (LOADER) return loadPage();
+  }
 
   sb.auth.onAuthStateChange((event) => { if (event === 'PASSWORD_RECOVERY') { step = 'new'; draw(''); } });
   sb.auth.getSession().then(({ data }) => {
     if (arriving && data && data.session) { step = 'new'; return draw(''); }
     if (!data || !data.session) { step = 'password'; return draw(arriving ? 'That link has expired. Ask Hap for a new one.' : ''); }
-    if (LOADER) loadPage().catch(() => { step = 'password'; draw('Could not reach the server. Reload to try again.'); });
+    afterPassword().catch(() => { step = 'password'; draw('Could not reach the server. Reload to try again.'); });
   });
   const plain = window.fetch.bind(window);
   window.fetch = async function (input, init) {
